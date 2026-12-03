@@ -57,7 +57,7 @@ def main():
     todo = pending(s, now)
     triage = bool(s.get("triage_version"))
     elapsed = now - float(s.get("private_dispatch_at") or 0)
-    maintenance = triage and elapsed >= 6 * 3600
+    maintenance = triage and elapsed >= 3600
     urgent = any(not f.get("triage_requested") and (f.get("signal") in {"S-X", "4b", "S-C"}
                  or (f.get("tier") == "page" and not f.get("shadow_of"))) for f in todo)
     if triage and elapsed < 50 * 60 and not urgent:
