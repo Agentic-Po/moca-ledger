@@ -1,8 +1,8 @@
 {
- "run_ts": "2026-12-13T07:57:46+00:00",
+ "run_ts": "2026-12-13T08:08:40+00:00",
  "note": "run health only; detector status is private",
  "crawl_ok": null,
- "rows_total": 1079076,
- "ledger_last": "2026-12-13 07:55",
- "lag_blocks": 73
+ "rows_total": 1079109,
+ "ledger_last": "2026-12-13 08:07",
+ "lag_blocks": 26
 }
