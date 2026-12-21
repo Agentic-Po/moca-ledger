@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ask the private side to tier-2 enrich any finding that has been alerted but
-not yet enriched. Sends a repository_dispatch; no-op without PRIVATE_REPO_PAT
-(the private side also polls hourly as a safety net).
+not yet enriched. Batched requests use the saved state when a private worker
+is available, with repository_dispatch as fallback. No-op without PRIVATE_REPO_PAT.
 
 `enrich_requested` is the only thing stopping the same finding being dispatched
 every ten minutes forever, and it only survives if the state is pushed. So the
@@ -19,6 +19,34 @@ except ImportError:
     from notify.privlog import private_print
 STATE = ROOT / "alerts" / "state.json"
 TARGET = "Agentic-Po/moca-ledger-private"
+
+
+def worker_available(pat, now):
+    """Trust only a valid private receipt. Never log its contents or read errors."""
+    url = f"https://api.github.com/repos/{TARGET}/contents/state/enrichment-runner.json?ref=main"
+    try:
+        req = urllib.request.Request(url, headers={
+            "Authorization": f"Bearer {pat}", "Accept": "application/vnd.github.raw+json",
+            "Cache-Control": "no-cache",
+        })
+        with urllib.request.urlopen(req, timeout=10) as response:
+            raw = response.read(16_385)
+        if len(raw) > 16_384:
+            return False
+        receipt = json.loads(raw)
+        if receipt["mode"] != "gcp" or receipt["phase"] not in ("idle", "running", "delivery"):
+            return False
+        started, completed, until, fresh_for = (
+            receipt[key] for key in ("started", "completed", "until", "fresh_for")
+        )
+        if any(type(t) is not int or t < 0 for t in (started, completed, until, fresh_for)):
+            return False
+        if fresh_for == 0 or max(started, completed) > now:
+            return False
+        return ((completed > 0 and now - completed < fresh_for)
+                or (receipt["phase"] != "idle" and 0 < started <= now < until))
+    except Exception:
+        return False
 
 
 def dispatch(finding_id, pat, target=TARGET):
@@ -69,11 +97,13 @@ def main():
                       public="enrichment: no PAT — the private side has a scheduled safety net")
         return 0
     sent, failed = 0, 0
-    batch = todo if s.get("triage_version") else todo[:10]
+    batch = todo if triage else todo[:10]
+    state_only = triage and worker_available(pat, now)
     for f in ((batch[:1] or [{}]) if triage else batch):
-        ok, detail = dispatch("" if s.get("triage_version") else f["id"], pat)
+        # Both paths must publish the wake timestamp and the same request flags.
+        ok, detail = (True, "") if state_only else dispatch("" if triage else f["id"], pat)
         if ok:
-            if s.get("triage_version"):
+            if triage:
                 for candidate in batch:
                     candidate["triage_requested"] = True
                 s["private_dispatch_at"] = now

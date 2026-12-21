@@ -1,5 +1,12 @@
 import datetime as dt
+import io
+import json
+import os
+import pathlib
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from unittest.mock import patch
 from notify import triage, request_enrichment, commands
 
 NOW = dt.datetime(2026,10,4,12,tzinfo=dt.UTC).timestamp()
@@ -89,5 +96,70 @@ class TriageTests(unittest.TestCase):
         f=case(triage_generation=1,delivery_route='private',needs_decision=False)
         text=commands.cases_text({'open':{'case1':f},'triage_version':1})
         self.assertIn('Nothing is waiting',text)
+
+class DispatchTests(unittest.TestCase):
+    receipt = dict(mode='gcp', phase='idle', started=int(NOW)-8,
+                   completed=int(NOW)-4, until=0, fresh_for=5)
+
+    def test_private_receipt(self):
+        def available(**updates):
+            data = json.dumps(dict(self.receipt, **updates)).encode()
+            with patch('urllib.request.urlopen', return_value=io.BytesIO(data)) as get:
+                ok = request_enrichment.worker_available('dummy', NOW)
+            req = get.call_args.args[0]
+            self.assertEqual(req.get_method(), 'GET')
+            self.assertTrue(req.full_url.endswith('/contents/state/enrichment-runner.json?ref=main'))
+            self.assertEqual(req.get_header('Authorization'), 'Bearer dummy')
+            return ok
+
+        self.assertTrue(available())
+        for phase in ('running', 'delivery'):
+            self.assertTrue(available(phase=phase, completed=0, until=int(NOW)+1))
+            self.assertFalse(available(phase=phase, completed=0, until=int(NOW)))
+        for invalid in (dict(mode='github'), dict(phase='unknown'), dict(completed=0),
+                        dict(completed=int(NOW)-5), dict(completed=int(NOW)+1),
+                        dict(started=int(NOW)+1), dict(until=-1), dict(fresh_for=True),
+                        dict(fresh_for='9'), dict(fresh_for=0), dict(extra='x'*20_000)):
+            self.assertFalse(available(**invalid))
+
+    def run_request(self, receipt, *, fallback, pushed=True, maintenance=False):
+        pending = {} if maintenance else {'case1': case(needs_triage=True)}
+        with tempfile.TemporaryDirectory() as directory:
+            state = pathlib.Path(directory) / 'sample.json'
+            state.write_text(json.dumps(dict(triage_version=1, open=pending)))
+            with (patch.object(request_enrichment, 'STATE', state),
+                  patch.dict(os.environ, PRIVATE_REPO_PAT='dummy', GITHUB_ACTIONS='true'),
+                  patch('time.time', return_value=NOW),
+                  patch('urllib.request.urlopen', side_effect=[receipt]) as read,
+                  patch.object(request_enrichment, 'dispatch', return_value=(True, '')) as dispatch,
+                  patch('notify.state_sync.push', return_value=pushed) as push,
+                  redirect_stdout(io.StringIO()) as output):
+                self.assertEqual(request_enrichment.main(), 0 if pushed else 1)
+                if pushed:
+                    self.assertEqual(request_enrichment.main(), 0)   # cooldown
+            saved = json.loads(state.read_text())
+            self.assertEqual(saved['private_dispatch_at'], NOW)
+            if pending:
+                self.assertTrue(saved['open']['case1']['triage_requested'])
+            read.assert_called_once()
+            push.assert_called_once()
+            if fallback:
+                dispatch.assert_called_once_with('', 'dummy')
+            else:
+                dispatch.assert_not_called()
+            if pushed:
+                self.assertEqual(output.getvalue().splitlines(), ['enrichment: ok'] * 2)
+
+    def test_durable_wake(self):
+        data = json.dumps(self.receipt).encode()
+        self.run_request(io.BytesIO(data), fallback=False)
+        self.run_request(io.BytesIO(data), fallback=False, maintenance=True)
+        self.run_request(io.BytesIO(data), fallback=False, pushed=False)
+
+    def test_fallback(self):
+        for receipt in (TimeoutError('private detail'), io.BytesIO(b'{}'), io.BytesIO(b'invalid'),
+                        io.BytesIO(json.dumps(dict(self.receipt, completed=0)).encode())):
+            self.run_request(receipt, fallback=True)
+
 
 if __name__=='__main__': unittest.main()
