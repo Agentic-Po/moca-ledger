@@ -1,7 +1,6 @@
 {
- "next_block": 74013922,
- "rows_total": 1219334,
+ "next_block": 74018370,
+ "rows_total": 1219538,
  "started": "2026-08-21T12:52:46.225909+00:00",
- "win": 62,
- "range_ceiling": 62
+ "win": 1700
 }
