@@ -1,6 +1,6 @@
 {
- "stamped_at": "2026-12-21T14:57:53Z",
+ "stamped_at": "2026-12-28T16:23:12Z",
  "run_gap_min_p50": 30,
- "run_gap_min_p95": 30,
- "samples": 57
+ "run_gap_min_p95": 60,
+ "samples": 59
 }
