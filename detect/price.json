@@ -1,15 +1,15 @@
 {
  "note": "USD prices from DeFiLlama, fetched at most once a day and committed so past alerts can be re-priced exactly as they were sent. Read by detect/run.py and notify/explain.py; a stale cache is marked in the copy, never silently trusted.",
  "source": "https://coins.llama.fi/prices/current/",
- "fetched_at": "2027-01-01T03:39:09Z",
- "date": "2027-01-01",
+ "fetched_at": "2027-01-02T04:09:08Z",
+ "date": "2027-01-02",
  "prices": {
-  "MENTE": 0.01617757,
-  "MOCA": 0.00445136
+  "MENTE": 0.01594973,
+  "MOCA": 0.00421735
  },
  "confidence": {
   "MENTE": 0.99,
-  "MOCA": 0.999
+  "MOCA": 0.98
  },
  "coins": {
   "MOCA": "base:0x2b11834ed1feaed4b4b3a86a6f571315e25a884d",
